@@ -1,4 +1,4 @@
-.TH SB_REPLACER 1 "2026" "v1.2" "SB-Replacer Manual"
+.TH SB_REPLACER 1 "2026" "v1.3" "SB-Replacer Manual"
 
 .SH NAME
 sb_replacer \- safe string replacement tool for files and directories
@@ -142,11 +142,22 @@ detected and skipped automatically. When \fB\-\-force\fR is used,
 the tool will ask for confirmation before processing each binary file.
 
 .TP
-.BR \-o ", " \-\-output\-dir " " \fIDIR\fR
+.BR \-o ", " \-\-output\-name " " \fIFILENAME\fR
+Exact filename for the output file. Only valid when processing a
+single file with \fB\-f\fR. Cannot be combined with \fB\-m\fR, \fB\-d\fR or \fB\-D\fR.
+.br
+Example: \fBsb_replacer \-f config.txt \-s old:new \-o config_clean.txt\fR
+.br
+Can be combined with \fB\-O\fR to also specify the output directory:
+.br
+\fBsb_replacer \-f config.txt \-s old:new \-o config_clean.txt \-O results/\fR
+
+.TP
+.BR \-O ", " \-\-output\-dir " " \fIDIR\fR
 Save all output files into the specified directory.
 The directory is created automatically if it does not exist.
 .br
-Example: \fBsb_replacer \-d logs/ \-s old:new \-o results/\fR
+Example: \fBsb_replacer \-d logs/ \-s old:new \-O results/\fR
 
 .SH EXAMPLES
 .SS Basic replacement
@@ -195,7 +206,7 @@ sb_replacer \-f users.txt \-s admin:root \-i
 
 .SS Save all output files to a folder
 .nf
-sb_replacer \-d logs/ \-s password:REDACTED \-o sanitized/
+sb_replacer \-d logs/ \-s password:REDACTED \-O sanitized/
 .fi
 
 .SS Backup original before modifying
@@ -204,6 +215,21 @@ sb_replacer \-f config.txt \-s old:new \-b
 # Keeps: config.txt (original)
 #        config.txt.bak (backup)
 #        config\-v0.txt (modified)
+.fi
+
+.SS Specify output filename
+.nf
+sb_replacer \-f config.txt \-s old:new \-o config_clean.txt
+.fi
+
+.SS Specify output filename and folder
+.nf
+sb_replacer \-f config.txt \-s old:new \-o config_clean.txt \-O results/
+.fi
+
+.SS Save all output files to a folder
+.nf
+sb_replacer \-d logs/ \-s password:REDACTED \-O results/
 .fi
 
 .SS Modify original directly

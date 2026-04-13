@@ -6,7 +6,7 @@ import sys
 import re
 import shutil
 
-VERSION = "1.2"
+VERSION = "1.3"
 AUTHOR  = "SeraByte"
 
 # ─── ANSI Colors ────────────────────────────────────────────────────────────
@@ -58,8 +58,8 @@ def parse_arguments():
 Examples:
 
   Basic replacement
+    python3 sb_replacer.py -f config.txt -s old:new
     python3 sb_replacer.py -f config.txt -s old -r new
-    python3 sb_replacer.py -f config.txt -s old:new          (inline format)
 
   Multiple replacements at once
     python3 sb_replacer.py -f config.txt -s admin:root -s password:REDACTED
@@ -79,16 +79,17 @@ Examples:
   Only process .txt and .log files
     python3 sb_replacer.py -d logs -R -s admin:root -x txt log
 
+  Specify output filename
+    python3 sb_replacer.py -f config.txt -s old:new -o config_clean.txt
+
   Save output files into a folder
-    python3 sb_replacer.py -d logs -s old:new -o results/
+    python3 sb_replacer.py -d logs -s old:new -O results/
 
-  Custom tag (no number added)
-    python3 sb_replacer.py -f config.txt -s old:new -t release
-    Output: config-release.txt
+  Specify output filename and folder
+    python3 sb_replacer.py -f config.txt -s old:new -o config_clean.txt -O results/
 
-  Default behavior (auto versioning)
-    python3 sb_replacer.py -f config.txt -s old:new
-    Output: config-v0.txt, config-v1.txt ...
+  Dry run — preview only, nothing written
+    python3 sb_replacer.py -f config.txt -s old:new -n
 
   Backup original + write modified copy
     python3 sb_replacer.py -f config.txt -s old:new -b
@@ -98,9 +99,6 @@ Examples:
 
   Modify original directly
     python3 sb_replacer.py -f config.txt -s old:new -I
-
-  Dry run — preview changes, nothing written
-    python3 sb_replacer.py -f config.txt -s old:new -n
 """,
         formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -168,7 +166,10 @@ Examples:
     file_group.add_argument("--force",
         action="store_true",
         help="Force processing of binary files")
-    file_group.add_argument("-o", "--output-dir",
+    file_group.add_argument("-o", "--output-name",
+        metavar="FILENAME", default=None,
+        help="Exact filename for the output (only valid with a single -f)")
+    file_group.add_argument("-O", "--output-dir",
         metavar="DIR", default=None,
         help="Save all output files into this directory (created if needed)")
 
@@ -181,15 +182,6 @@ Examples:
 # ─── Build search/replace pairs ─────────────────────────────────────────────
 
 def build_pairs(args):
-    """
-    Parse -s arguments into (search, replace) tuples.
-
-    Formats:
-      -s word              → remove word
-      -s old -r new        → single pair via -r
-      -s old:new           → inline pair  (recommended)
-      -s old:new -s pw:X   → multiple pairs
-    """
     pairs = []
 
     if len(args.search) == 1 and args.replace is not None:
@@ -251,7 +243,6 @@ def gather_files(args):
                 if os.path.isfile(path):
                     files.append(path)
 
-    # --ext filter: never applies to files passed explicitly with -f
     if args.ext:
         allowed  = {e if e.startswith(".") else f".{e}" for e in args.ext}
         explicit = {args.file} if args.file else set()
@@ -263,40 +254,49 @@ def gather_files(args):
     return files
 
 
-def create_output_filename(original, tag, output_dir=None):
+def create_output_filename(original, tag, output_name=None, output_dir=None):
     """
-    Generate output filename.
-    - With custom tag:  file-tag.txt  (no number, user chose the name)
-    - Without tag:      file-v0.txt, file-v1.txt ... (auto versioning)
+    Resolve the final output path.
+
+    Priority:
+      1. output_name + output_dir  →  output_dir/output_name
+      2. output_name only          →  same dir as original / output_name
+      3. output_dir only           →  output_dir / auto-versioned name
+      4. neither                   →  same dir as original / auto-versioned name
     """
-    base, ext  = os.path.splitext(original)
-    basename   = os.path.basename(base)
     source_dir = os.path.dirname(original)
     target_dir = output_dir if output_dir else source_dir
 
-    def build_path(name):
-        return os.path.join(target_dir, name) if target_dir else name
+    # Explicit output name given
+    if output_name:
+        path = os.path.join(target_dir, output_name) if target_dir else output_name
+        # If that exact name already exists, warn but use it anyway
+        # (user chose the name explicitly, so we respect it)
+        return path
+
+    # Auto-versioned name
+    base, ext  = os.path.splitext(original)
+    basename   = os.path.basename(base)
 
     if tag:
-        # Custom tag: try without number first, then add number if exists
+        # Custom tag: file-tag.txt, then file-tag1.txt if exists
         name = f"{basename}-{tag}{ext}" if ext else f"{basename}-{tag}"
-        path = build_path(name)
+        path = os.path.join(target_dir, name) if target_dir else name
         if not os.path.exists(path):
             return path
-        # File exists with that tag, fall through to numbered
         counter = 1
         while True:
             name = f"{basename}-{tag}{counter}{ext}" if ext else f"{basename}-{tag}{counter}"
-            path = build_path(name)
+            path = os.path.join(target_dir, name) if target_dir else name
             if not os.path.exists(path):
                 return path
             counter += 1
     else:
-        # Default: auto versioning with v0, v1, v2...
+        # Default: file-v0.txt, file-v1.txt...
         counter = 0
         while True:
             name = f"{basename}-v{counter}{ext}" if ext else f"{basename}-v{counter}"
-            path = build_path(name)
+            path = os.path.join(target_dir, name) if target_dir else name
             if not os.path.exists(path):
                 return path
             counter += 1
@@ -304,14 +304,12 @@ def create_output_filename(original, tag, output_dir=None):
 # ─── Diff highlight ─────────────────────────────────────────────────────────
 
 def highlight_inline(text, word, color, flags):
-    """Wrap every occurrence of word in the given color."""
     pattern = r"\b" + re.escape(word) + r"\b"
     return re.sub(pattern, f"{color}{C.BOLD}{word}{C.RESET}", text, flags=flags)
 
 # ─── Core processing ────────────────────────────────────────────────────────
 
-def process_file(filepath, pairs, args, verbose):
-    """verbose is passed separately so dry-run can force -vv."""
+def process_file(filepath, pairs, args, verbose, output_name=None):
 
     if is_binary(filepath):
         if args.force:
@@ -376,7 +374,7 @@ def process_file(filepath, pairs, args, verbose):
             )
             return 0
 
-        # Dry run: report only, nothing written
+        # Dry run
         if args.dry_run:
             info(
                 f"{C.BOLD}{filepath}{C.RESET}  "
@@ -387,7 +385,9 @@ def process_file(filepath, pairs, args, verbose):
         # Write output
         if args.in_place:
             if args.tag:
-                warn("--tag / -t is ignored with --in-place / -I.")
+                warn("-t / --tag is ignored with -I / --in-place.")
+            if output_name:
+                warn("-o / --output-name is ignored with -I / --in-place.")
             with open(filepath, "w", encoding="utf-8") as f:
                 f.writelines(new_lines)
             ok(
@@ -398,22 +398,22 @@ def process_file(filepath, pairs, args, verbose):
         elif args.backup:
             backup_path = filepath + ".bak"
             shutil.copy2(filepath, backup_path)
-            output_file = create_output_filename(filepath, args.tag, args.output_dir)
-            with open(output_file, "w", encoding="utf-8") as f:
+            out = create_output_filename(filepath, args.tag, output_name, args.output_dir)
+            with open(out, "w", encoding="utf-8") as f:
                 f.writelines(new_lines)
             ok(
                 f"Original kept: {C.BOLD}{filepath}{C.RESET}  "
                 f"backup: {C.DIM}{backup_path}{C.RESET}  "
-                f"modified: {C.GREEN}{output_file}{C.RESET}  "
+                f"modified: {C.GREEN}{out}{C.RESET}  "
                 f"{C.DIM}({total} replacement(s)){C.RESET}"
             )
 
         else:
-            output_file = create_output_filename(filepath, args.tag, args.output_dir)
-            with open(output_file, "w", encoding="utf-8") as f:
+            out = create_output_filename(filepath, args.tag, output_name, args.output_dir)
+            with open(out, "w", encoding="utf-8") as f:
                 f.writelines(new_lines)
             ok(
-                f"Output: {C.BOLD}{output_file}{C.RESET}  "
+                f"Output: {C.BOLD}{out}{C.RESET}  "
                 f"{C.DIM}({total} replacement(s)){C.RESET}"
             )
 
@@ -447,7 +447,16 @@ def main():
         print(f"  {C.GRAY}Use -h or --help for help.{C.RESET}")
         sys.exit(1)
 
-    # Dry-run forces -vv automatically
+    # -o only valid with a single -f
+    if args.output_name and not args.file:
+        err("-o / --output-name is only valid when processing a single file with -f.")
+        sys.exit(1)
+
+    if args.output_name and (args.multiple or args.directory or args.directories):
+        err("-o / --output-name cannot be used with -m, -d, or -D.")
+        sys.exit(1)
+
+    # Dry-run forces -vv
     verbose = max(args.v, 2) if args.dry_run else args.v
 
     # Build pairs
@@ -483,7 +492,7 @@ def main():
 
     # Sanity warnings
     if args.in_place and args.output_dir:
-        warn("-o / --output-dir is ignored when using -I / --in-place.")
+        warn("-O / --output-dir is ignored when using -I / --in-place.")
 
     # Create output dir if needed
     if args.output_dir and not args.in_place and not args.dry_run:
@@ -506,17 +515,17 @@ def main():
 
     print()
 
-    # Process all files
+    # Process
     total       = 0
     file_counts = {}
 
     for filepath in files:
-        count = process_file(filepath, pairs, args, verbose)
+        count = process_file(filepath, pairs, args, verbose, args.output_name)
         total += count
         if count > 0:
             file_counts[filepath] = count
 
-    # Final summary
+    # Summary
     print(f"\n{C.GRAY}{'─' * 50}{C.RESET}")
 
     if args.dry_run:

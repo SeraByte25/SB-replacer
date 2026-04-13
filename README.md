@@ -13,7 +13,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.x-blue?style=flat-square&logo=python)
 ![Platform](https://img.shields.io/badge/Platform-Linux-lightgrey?style=flat-square&logo=linux)
-![Version](https://img.shields.io/badge/Version-1.2-cyan?style=flat-square)
+![Version](https://img.shields.io/badge/Version-1.3-cyan?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 
 ---
@@ -130,7 +130,8 @@ sb_replacer [options] -s SEARCH[:REPLACE]
 | `-b` | Backup original + write modified copy |
 | `-I` | Modify original directly (in-place) |
 | `-x EXT [EXT...]` | Only process these extensions |
-| `-o DIR` | Save output files into this directory |
+| `-o FILENAME` | Exact filename for the output (only with `-f`) |
+| `-O DIR` | Save all output files into this directory (created if needed) |
 | `--force` | Force processing of binary files |
 
 ---
@@ -183,7 +184,7 @@ sb_replacer -f users.txt -s admin:root -i
 
 **Save all output files to a folder**
 ```bash
-sb_replacer -d logs/ -s password:REDACTED -o sanitized/
+sb_replacer -d logs/ -s password:REDACTED -O sanitized/
 ```
 
 **Backup original before modifying**
@@ -228,6 +229,21 @@ config.txt  →  config-release1.txt  (if release already exists)
 
 With `-I` (in-place), the original is overwritten directly.  
 With `-b` (backup), the original is preserved and a `.bak` copy is created.
+
+**Specify output filename**
+```bash
+sb_replacer -f config.txt -s old:new -o config_clean.txt
+```
+
+**Specify output filename and folder**
+```bash
+sb_replacer -f config.txt -s old:new -o config_clean.txt -O results/
+```
+
+**Save all output files to a folder**
+```bash
+sb_replacer -d logs/ -s password:REDACTED -O results/
+```
 
 ---
 
