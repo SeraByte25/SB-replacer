@@ -1,0 +1,343 @@
+.TH SB_REPLACER 1 "2026" "v1.2" "SB-Replacer Manual"
+
+.SH NAME
+sb_replacer \- safe string replacement tool for files and directories
+
+.SH SYNOPSIS
+.B sb_replacer
+.RI [ OPTIONS ]
+.B \-s
+.IR SEARCH[:REPLACE]
+.RI [ \-s
+.IR SEARCH[:REPLACE] ...]
+
+.SH DESCRIPTION
+.B sb_replacer
+is a command-line tool for searching and replacing exact strings across
+files, directories, and directory trees. It uses word-boundary matching
+to avoid partial replacements, supports batch operations, and always
+creates a safe copy of modified files by default.
+
+Designed for use in cybersecurity workflows: sanitizing logs, redacting
+credentials before pushing to GitHub, modifying lab configuration files,
+and cleaning CTF writeups.
+
+.SH INPUT TARGETS
+.TP
+.BR \-f ", " \-\-file " " \fIFILE\fR
+Process a single file.
+
+.TP
+.BR \-m ", " \-\-multiple " " \fIFILE\fR\ [FILE...]
+Process multiple files at once.
+.br
+Example: \fBsb_replacer \-m file1.txt file2.txt \-s admin:root\fR
+
+.TP
+.BR \-d ", " \-\-directory " " \fIDIR\fR
+Process all files inside a single directory.
+
+.TP
+.BR \-D ", " \-\-directories " " \fIDIR\fR\ [DIR...]
+Process multiple directories at once.
+.br
+Example: \fBsb_replacer \-D logs/ backups/ \-s password:REDACTED\fR
+
+.TP
+.BR \-R ", " \-\-recursive
+When used with \fB\-d\fR or \fB\-D\fR, process subdirectories recursively.
+
+.SH SEARCH / REPLACE
+.TP
+.BR \-s ", " \-\-search " " \fISEARCH[:REPLACE]\fR
+String to search. Can be used multiple times for batch replacements.
+.br
+Uses word-boundary matching (\fB\\b\fR) to avoid partial matches.
+
+.RS
+Accepted formats:
+.TP
+.B \-s word
+Remove all exact occurrences of \fIword\fR.
+.TP
+.B \-s old \-r new
+Replace \fIold\fR with \fInew\fR using a separate \fB\-r\fR flag.
+.TP
+.B \-s old:new
+Inline format. Recommended for clarity.
+.TP
+.B \-s admin:root \-s password:REDACTED
+Batch replacement. Multiple pairs in one run.
+.RE
+
+.TP
+.BR \-r ", " \-\-replace " " \fISTRING\fR
+Replacement string. Only valid when using a single \fB\-s\fR.
+If omitted, the matched string is deleted.
+
+.SH OPTIONS
+.TP
+.BR \-i ", " \-\-ignore\-case
+Case-insensitive matching. \fBadmin\fR, \fBAdmin\fR and \fBADMIN\fR are
+all treated as the same string.
+
+.TP
+.BR \-c ", " \-\-count
+Show a per-file replacement summary at the end of execution.
+
+.TP
+.BR \-v
+Verbose mode. Shows each changed line with the old and new value.
+Use \fB\-vv\fR for full diff output with highlighted BEFORE/AFTER lines.
+
+.TP
+.BR \-y ", " \-\-yes
+Skip the confirmation prompt before processing files.
+Useful for scripts and automated pipelines.
+
+.TP
+.BR \-n ", " \-\-dry\-run
+Preview all changes without writing anything to disk.
+Automatically enables \fB\-vv\fR so every change is visible.
+No files are created or modified.
+
+.SH FILE HANDLING
+.TP
+.BR \-t ", " \-\-tag " " \fITAG\fR
+Custom tag added to the output filename.
+.br
+Example: \fB\-t release\fR on \fIconfig.txt\fR produces \fIconfig\-release.txt\fR.
+.br
+If the tagged filename already exists, a number is appended automatically.
+.br
+Without \fB\-t\fR, files are versioned automatically as \fIfile\-v0.txt\fR,
+\fIfile\-v1.txt\fR, etc.
+
+.TP
+.BR \-b ", " \-\-backup
+Keep the original file untouched, create a \fI.bak\fR copy of it,
+and write the modified content to a new versioned file.
+.br
+Result: original + original.bak + modified copy.
+
+.TP
+.BR \-I ", " \-\-in\-place
+Modify the original file directly. No copy is created.
+.br
+.B Warning:
+changes are permanent. Use \fB\-n\fR first to preview.
+
+.TP
+.BR \-x ", " \-\-ext " " \fIEXT\fR\ [EXT...]
+Only process files with the specified extensions.
+.br
+Example: \fB\-x txt log conf\fR
+.br
+Note: files passed explicitly with \fB\-f\fR are never filtered by \fB\-\-ext\fR.
+
+.TP
+.BR \-\-force
+Force processing of binary files. By default, binary files are
+detected and skipped automatically. When \fB\-\-force\fR is used,
+the tool will ask for confirmation before processing each binary file.
+
+.TP
+.BR \-o ", " \-\-output\-dir " " \fIDIR\fR
+Save all output files into the specified directory.
+The directory is created automatically if it does not exist.
+.br
+Example: \fBsb_replacer \-d logs/ \-s old:new \-o results/\fR
+
+.SH EXAMPLES
+.SS Basic replacement
+.nf
+sb_replacer \-f config.txt \-s 10.10.10.10 \-r 20.20.20.20
+sb_replacer \-f config.txt \-s 10.10.10.10:20.20.20.20
+.fi
+
+.SS Remove a word exactly (will not touch partial matches)
+.nf
+sb_replacer \-f notes.txt \-s su
+# Removes "su" but leaves "sudo", "subir", "usuario" untouched
+.fi
+
+.SS Batch replacement in one command
+.nf
+sb_replacer \-f config.txt \-s admin:root \-s password:REDACTED \-s 10.10.10.10:REDACTED_IP
+.fi
+
+.SS Process multiple files
+.nf
+sb_replacer \-m file1.txt file2.txt file3.txt \-s token:REDACTED
+.fi
+
+.SS Process a directory, only .txt and .log files, recursively
+.nf
+sb_replacer \-d logs/ \-R \-x txt log \-s password:REDACTED
+.fi
+
+.SS Process multiple directories
+.nf
+sb_replacer \-D logs/ backups/ configs/ \-s API_KEY:REDACTED
+.fi
+
+.SS Preview changes before applying (dry run)
+.nf
+sb_replacer \-f config.txt \-s old:new \-n
+# Shows full diff, writes nothing
+.fi
+
+.SS Case-insensitive replacement
+.nf
+sb_replacer \-f users.txt \-s admin:root \-i
+# Replaces admin, Admin, ADMIN, aDmIn...
+.fi
+
+.SS Save all output files to a folder
+.nf
+sb_replacer \-d logs/ \-s password:REDACTED \-o sanitized/
+.fi
+
+.SS Backup original before modifying
+.nf
+sb_replacer \-f config.txt \-s old:new \-b
+# Keeps: config.txt (original)
+#        config.txt.bak (backup)
+#        config\-v0.txt (modified)
+.fi
+
+.SS Modify original directly
+.nf
+sb_replacer \-f config.txt \-s old:new \-I
+# Warning: overwrites original. Use \-n first to preview.
+.fi
+
+.SS Verbose diff output
+.nf
+sb_replacer \-f config.txt \-s old:new \-vv
+# Shows BEFORE/AFTER for every changed line with color highlight
+.fi
+
+.SS Count replacements per file
+.nf
+sb_replacer \-d logs/ \-s error:WARNING \-c
+.fi
+
+.SS Cybersecurity use case: sanitize a project before pushing to GitHub
+.nf
+sb_replacer \-D ./ \-R \-x py js env txt \-s MY_API_KEY:REDACTED \-s 192.168.1.10:REDACTED_IP \-n
+# Preview first, then remove \-n to apply
+.fi
+
+.SH OUTPUT FILES
+By default,
+.B sb_replacer
+never modifies the original file. Instead it creates a new file with
+a version suffix:
+
+.nf
+config.txt  →  config\-v0.txt
+config.txt  →  config\-v1.txt  (if v0 already exists)
+.fi
+
+With a custom tag (\fB\-t release\fR):
+.nf
+config.txt  →  config\-release.txt
+config.txt  →  config\-release1.txt  (if release already exists)
+.fi
+
+With \fB\-\-in\-place\fR, the original is overwritten directly.
+.br
+With \fB\-\-backup\fR, the original is preserved and a \fI.bak\fR copy is created.
+
+.SH WORD BOUNDARY MATCHING
+.B sb_replacer
+uses regex word boundaries (\fB\\b\fR) for all searches. This means it
+only matches complete words, never substrings inside other words.
+
+.nf
+Search: su
+Matches:   su
+No match:  sudo  subir  usuario  subdesarrollo
+.fi
+
+This behavior is always active and cannot be disabled. It prevents
+accidental replacements in unrelated words.
+
+.SH BINARY FILES
+Binary files are detected automatically by scanning the first 1024 bytes
+for null bytes (\fB\\x00\fR). By default, binary files are skipped silently
+(or with a warning in verbose mode).
+
+Use \fB\-\-force\fR to process binary files. The tool will ask for
+confirmation before each binary file.
+
+.SH EXIT CODES
+.TP
+.B 0
+Success. Operation completed normally (even if no matches were found).
+.TP
+.B 1
+Error. Missing input target, no valid files found, or critical failure.
+
+.SH POSSIBLE ERRORS AND SOLUTIONS
+
+.TP
+.B [x] No input target specified. Use \-f, \-m, \-d, or \-D.
+You ran the tool without specifying any file or directory.
+Always provide at least one of \fB\-f\fR, \fB\-m\fR, \fB\-d\fR, or \fB\-D\fR.
+
+.TP
+.B [x] File not found: filename
+The file passed to \fB\-f\fR or \fB\-m\fR does not exist or the path is wrong.
+Check the filename and current working directory.
+
+.TP
+.B [!] Directory not found, skipping: dirname
+A directory passed to \fB\-d\fR or \fB\-D\fR does not exist.
+The tool skips it and continues with the rest.
+
+.TP
+.B [!] no matches found, file not modified
+The search string was not found in the file. No output file is created.
+Check for typos in \fB\-s\fR, or try \fB\-i\fR for case-insensitive search.
+
+.TP
+.B [!] \-r is ignored when using multiple \-s entries
+You used \fB\-r\fR together with multiple \fB\-s\fR flags. Use the inline
+format \fB\-s old:new\fR for each pair instead.
+
+.TP
+.B [!] \-\-tag / \-t is ignored with \-\-in\-place / \-I
+The \fB\-t\fR flag has no effect when modifying the original file directly.
+
+.TP
+.B [x] Permission denied: filepath
+The tool does not have read or write access to the file.
+Check file permissions with \fBls \-l\fR and adjust with \fBchmod\fR if needed.
+
+.TP
+.B [!] Skipping binary: filename
+The file was detected as binary and skipped.
+Use \fB\-\-force\fR if you need to process it anyway.
+
+.SH FILES
+.TP
+.I /usr/local/bin/sb_replacer
+Installed executable.
+
+.TP
+.I /usr/share/man/man1/sb_replacer.1.gz
+This man page.
+
+.SH AUTHOR
+Written by
+.B SeraByte
+.br
+.I https://github.com/SeraByte
+
+.SH SEE ALSO
+.BR sed (1),
+.BR grep (1),
+.BR awk (1),
+.BR find (1)
